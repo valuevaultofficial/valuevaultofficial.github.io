@@ -1,2 +1,2 @@
-# valuevaultofficial.github.io
-Official website of Value Vault — Professional Value Strategist.
+# Value Vault website update
+Upload the HTML files and styles.css to the root of the existing GitHub Pages repository, replacing matching files. Preserve the existing repository settings. No dependencies or build step. Product availability is marked pre-release until verified. Review privacy and terms drafts before sales; confirm checkout, customer data access, refund and licence conditions. After deployment test all navigation and external destinations on desktop and mobile.
