@@ -1,0 +1,112 @@
+name: IndexNow Automatic Submission
+
+on:
+  workflow_run:
+    workflows: ["pages build and deployment"]
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  indexnow:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Identify and submit changed URLs
+        env:
+          INDEXNOW_KEY: 1b020c73db6b4effb0fe76f2bd9c05d1
+          SITE_HOST: valuevaultofficial.github.io
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 <<'PY'
+          import os
+          import json
+          import urllib.request
+          import urllib.error
+          import subprocess
+
+          host = os.environ["SITE_HOST"]
+          key = os.environ["INDEXNOW_KEY"]
+          base = f"https://{host}"
+
+          with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+              event = json.load(f)
+
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              import xml.etree.ElementTree as ET
+
+              with urllib.request.urlopen(base + "/sitemap.xml") as response:
+                  root = ET.fromstring(response.read())
+
+              urls = [
+                  node.text for node in root.findall(".//{*}loc")
+                  if node.text and node.text.startswith(base + "/")
+              ]
+          else:
+              sha = event["workflow_run"]["head_sha"]
+              repo = os.environ["GITHUB_REPOSITORY"]
+
+              result = subprocess.check_output([
+                  "gh", "api",
+                  f"repos/{repo}/commits/{sha}",
+                  "--paginate",
+                  "--jq", ".files[].filename"
+              ], text=True)
+
+              urls = []
+              for path in result.splitlines():
+                  if not path.endswith(".html"):
+                      continue
+                  if path.startswith("."):
+                      continue
+                  if path.startswith("google"):
+                      continue
+                  if " " in path:
+                      continue
+
+                  if path == "index.html":
+                      urls.append(base + "/")
+                  else:
+                      urls.append(base + "/" + path)
+
+          urls = sorted(set(urls))
+
+          if not urls:
+              print("No changed HTML pages to submit.")
+              raise SystemExit(0)
+
+          payload = {
+              "host": host,
+              "key": key,
+              "keyLocation": f"{base}/{key}.txt",
+              "urlList": urls
+          }
+
+          request = urllib.request.Request(
+              "https://api.indexnow.org/indexnow",
+              data=json.dumps(payload).encode(),
+              headers={"Content-Type": "application/json"},
+              method="POST"
+          )
+
+          print("Submitting URLs:")
+          for url in urls:
+              print(url)
+
+          try:
+              with urllib.request.urlopen(request) as response:
+                  print("IndexNow response:", response.status)
+          except urllib.error.HTTPError as error:
+              print("IndexNow error:", error.code)
+              print(error.read().decode())
+              raise SystemExit(1)
+          PY
